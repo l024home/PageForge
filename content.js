@@ -147,6 +147,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     requestScriptInjection();
     sendResponse({ ok: true });
     return true;
+  } 
+  if (msg.type === "CHECK_FOCUS") {
+    const el = document.activeElement;
+    const tag = el?.tagName?.toLowerCase();
+    const hasFocus = tag === "input" || tag === "textarea" || el?.isContentEditable === true;
+    sendResponse({ hasFocus });
+    return false;
   }
   sendResponse({ ok: false, error: "unknown message" });
   return false;

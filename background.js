@@ -72,7 +72,6 @@ async function getTabIdFromSender(sender) {
   return sender.tab?.id ?? null;
 }
 
-// ---- 面板打开方式：幂等，只注册一次兜底 ----
 let panelBehaviorReady = false;
 let fallbackRegistered = false;
 
@@ -96,7 +95,7 @@ async function initPanelBehavior() {
   if (hasSidePanel) {
     try {
       await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
-      return; // 支持侧边栏，不注册 onClicked
+      return;
     } catch (e) {
       console.warn("[PageForge] setPanelBehavior 失败，退化为标签页打开:", e);
     }
@@ -120,13 +119,24 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   scriptStatusByTab.delete(tabId);
 });
 
+// 页面导航后清空该 tab 的脚本状态，避免陈旧数据
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (changeInfo.status === "loading") {
+    scriptStatusByTab.delete(tabId);
+  }
+});
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     try {
       switch (msg.type) {
         case "SET_CORS":
-          await setCorsRule(msg.enabled, msg.origin);
-          sendResponse({ ok: true });
+          try {
+            await setCorsRule(msg.enabled, msg.origin);
+            sendResponse({ ok: true });
+          } catch (e) {
+            sendResponse({ ok: false, error: String(e) });
+          }
           break;
 
         case "INJECT_SCRIPT": {

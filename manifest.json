@@ -31,12 +31,6 @@
       "run_at": "document_start"
     }
   ],
-  "web_accessible_resources": [
-    {
-      "resources": ["inject-main.js"],
-      "matches": ["<all_urls>"]
-    }
-  ],
   "browser_specific_settings": {
     "gecko": {
       "id": "page-forge@dev.local",
