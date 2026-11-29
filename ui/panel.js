@@ -341,7 +341,6 @@ function renderListFromData(type, containerId, items) {
       });
     }
 
-    // 拖拽排序
     card.addEventListener("dragstart", e => {
       dragSrcId = item.id;
       dragType = type;
@@ -401,33 +400,49 @@ async function toggleItem(type, id, enabled) {
   items[idx].enabled = enabled;
   await store.set(type, items);
 
-  // 局部更新卡片和计数
   const card = document.querySelector(`.item-card[data-id="${id}"]`);
   if (card) card.classList.toggle("disabled", !enabled);
-  const activeCount = [...await store.get("styles"), ...await store.get("scripts")]
-    .filter(i => i.enabled !== false).length;
+  const all = await Promise.all([store.get("styles"), store.get("scripts")]);
+  const activeCount = [...all[0], ...all[1]].filter(i => i.enabled !== false).length;
   $("activeCount").textContent = activeCount + " 条生效";
 
   if (!currentTabId) return;
 
   if (type === "styles") {
     chrome.tabs.sendMessage(currentTabId, { type: "REFRESH" }, () => void chrome.runtime.lastError);
-  } else {
-    // 脚本切换会刷新页面，提示用户可能丢失未保存输入
-    const hasFocus = await new Promise(resolve => {
-      chrome.tabs.sendMessage(currentTabId, { type: "CHECK_FOCUS" }, (resp) => {
-        void chrome.runtime.lastError;
-        resolve(resp?.hasFocus || false);
-      });
-    });
-    if (hasFocus) {
-      showConfirm("页面将刷新", "当前页面有输入框处于聚焦状态，刷新可能丢失未保存内容。继续？", () => {
-        chrome.tabs.reload(currentTabId, () => void chrome.runtime.lastError);
-      });
-    } else {
-      chrome.tabs.reload(currentTabId, () => void chrome.runtime.lastError);
-    }
+    return;
   }
+
+  const hasFocus = await queryFocusSafely(currentTabId);
+  if (hasFocus) {
+    showConfirm("页面将刷新", "当前页面有输入框处于聚焦状态，刷新可能丢失未保存内容。继续？", () => {
+      chrome.tabs.reload(currentTabId, () => void chrome.runtime.lastError);
+    });
+  } else {
+    chrome.tabs.reload(currentTabId, () => void chrome.runtime.lastError);
+  }
+}
+
+function queryFocusSafely(tabId, timeoutMs = 300) {
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    try {
+      chrome.tabs.sendMessage(tabId, { type: "CHECK_FOCUS" }, (resp) => {
+        void chrome.runtime.lastError;
+        clearTimeout(timer);
+        finish(!!resp?.hasFocus);
+      });
+    } catch {
+      clearTimeout(timer);
+      finish(false);
+    }
+  });
 }
 
 async function quickDelete(type, id) {
@@ -577,7 +592,6 @@ function escapeHtml(str) {
   return String(str).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
 
-// ---- 导出 ----
 async function openExportDialog() {
   const [styles, scripts] = await Promise.all([store.get("styles"), store.get("scripts")]);
   $("exportSummary").textContent =
@@ -605,7 +619,6 @@ async function exportRules() {
   URL.revokeObjectURL(url);
 }
 
-// ---- 导入 ----
 async function onImportFileChosen(e) {
   const file = e.target.files?.[0];
   if (!file) return;
