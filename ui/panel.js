@@ -34,6 +34,7 @@ let scriptStatus = {};
 let confirmCallback = null;
 let dragSrcId = null;
 let dragType = null;
+let activeTabName = "style";
 
 const $ = id => document.getElementById(id);
 
@@ -42,6 +43,28 @@ const ICON_LIST = '<path fill="currentColor" d="M3 5h18v4H3V5zm0 6h18v4H3v-4zm0 
 const ICON_MOON = '<path fill="currentColor" d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.39 5.39 0 0 1-4.4 2.26 5.4 5.4 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z"/>';
 const ICON_SUN = '<path fill="currentColor" d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0-5h0a1 1 0 0 1 1 1v2a1 1 0 0 1-2 0V3a1 1 0 0 1 1-1zm0 18a1 1 0 0 1 1 1v2a1 1 0 0 1-2 0v-2a1 1 0 0 1 1-1zM3 11h2a1 1 0 0 1 0 2H3a1 1 0 0 1 0-2zm16 0h2a1 1 0 0 1 0 2h-2a1 1 0 0 1 0-2zM5.64 5.64a1 1 0 0 1 1.42 0l1.42 1.42a1 1 0 0 1-1.42 1.42L5.64 7.06a1 1 0 0 1 0-1.42zm11.32 11.32a1 1 0 0 1 1.42 0l1.42 1.42a1 1 0 0 1-1.42 1.42l-1.42-1.42a1 1 0 0 1 0-1.42zM5.64 18.36l1.42-1.42a1 1 0 0 1 1.42 1.42l-1.42 1.42a1 1 0 0 1-1.42-1.42zm11.32-11.32 1.42-1.42a1 1 0 0 1 1.42 1.42l-1.42 1.42a1 1 0 0 1-1.42-1.42z"/>';
 const ICON_AUTO = '<path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18V4a8 8 0 0 1 0 16z"/>';
+
+function setActiveTab(name, persist = true) {
+  activeTabName = name;
+  document.querySelectorAll(".tab").forEach(b => {
+    b.classList.toggle("active", b.dataset.tab === name);
+  });
+  document.querySelectorAll(".tab-panel").forEach(pnl => {
+    pnl.classList.toggle("active", pnl.id === `tab-${name}`);
+  });
+  if (persist) {
+    try { sessionStorage.setItem("pf_active_tab", name); } catch {}
+  }
+}
+
+function restoreActiveTab() {
+  let name = "style";
+  try {
+    const saved = sessionStorage.getItem("pf_active_tab");
+    if (saved === "style" || saved === "script" || saved === "cors") name = saved;
+  } catch {}
+  setActiveTab(name, false);
+}
 
 (async () => {
   const [tab] = await p(chrome.tabs, "query", { active: true, currentWindow: true });
@@ -54,6 +77,8 @@ const ICON_AUTO = '<path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0
   currentView = prefs.view || "card";
   applyTheme(currentTheme);
   applyView(currentView);
+
+  restoreActiveTab();
 
   $("themeBtn").addEventListener("click", async () => {
     const order = ["dark", "light", "auto"];
@@ -91,12 +116,7 @@ const ICON_AUTO = '<path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0
   $("errorOk").addEventListener("click", () => $("errorDialog").close());
 
   document.querySelectorAll(".tab").forEach(btn => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
-      document.querySelectorAll(".tab-panel").forEach(pnl => pnl.classList.remove("active"));
-      btn.classList.add("active");
-      $(`tab-${btn.dataset.tab}`).classList.add("active");
-    });
+    btn.addEventListener("click", () => setActiveTab(btn.dataset.tab));
   });
 
   $("refreshBtn").addEventListener("click", () => {
@@ -104,6 +124,7 @@ const ICON_AUTO = '<path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0
       chrome.tabs.sendMessage(currentTabId, { type: "REFRESH" }, () => void chrome.runtime.lastError);
     }
     refreshScriptStatus();
+    refreshCorsStatus();
   });
 
   $("styleSearch").addEventListener("input", e => {
@@ -117,20 +138,45 @@ const ICON_AUTO = '<path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0
 
   const corsToggle = $("corsToggle");
   const corsOrigin = $("corsOrigin");
-  const data = await p(chrome.storage.local, "get", ["corsEnabled", "corsTarget"]);
+  const corsInitiators = $("corsInitiators");
+  const corsExtraHeaders = $("corsExtraHeaders");
+  const corsExposeHeaders = $("corsExposeHeaders");
+  const data = await p(chrome.storage.local, "get", [
+    "corsEnabled", "corsTarget", "corsInitiators", "corsExtraHeaders", "corsExposeHeaders"
+  ]);
   corsToggle.checked = !!data.corsEnabled;
   corsOrigin.value = data.corsTarget || "http://localhost:3000";
+  corsInitiators.value = data.corsInitiators || "localhost,127.0.0.1";
+  corsExtraHeaders.value = data.corsExtraHeaders || "";
+  corsExposeHeaders.value = data.corsExposeHeaders || "";
   updateCorsStatus(corsToggle.checked);
+  await refreshCorsStatus();
 
-  corsToggle.addEventListener("change", async () => {
+  async function applyCors() {
     const enabled = corsToggle.checked;
-    await p(chrome.storage.local, "set", { corsEnabled: enabled });
+    const origin = corsOrigin.value.trim() || "http://localhost:3000";
+    const initiators = corsInitiators.value.trim();
+    const extraHeaders = corsExtraHeaders.value.trim();
+    const exposeHeaders = corsExposeHeaders.value.trim();
+
+    await p(chrome.storage.local, "set", {
+      corsEnabled: enabled,
+      corsTarget: origin,
+      corsInitiators: initiators,
+      corsExtraHeaders: extraHeaders,
+      corsExposeHeaders: exposeHeaders
+    });
     updateCorsStatus(enabled);
+    $("corsError").hidden = true;
+
     chrome.runtime.sendMessage({
       type: "SET_CORS",
       enabled,
-      origin: corsOrigin.value.trim() || "http://localhost:3000"
-    }, (resp) => {
+      origin,
+      initiators,
+      extraHeaders,
+      exposeHeaders
+    }, async (resp) => {
       void chrome.runtime.lastError;
       if (resp && resp.ok === false) {
         $("corsError").hidden = false;
@@ -138,26 +184,17 @@ const ICON_AUTO = '<path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0
         corsToggle.checked = !enabled;
         updateCorsStatus(!enabled);
       } else {
-        $("corsError").hidden = true;
+        await refreshCorsStatus();
       }
     });
-  });
-  corsOrigin.addEventListener("change", async () => {
-    await p(chrome.storage.local, "set", { corsTarget: corsOrigin.value.trim() });
-    if (corsToggle.checked) {
-      chrome.runtime.sendMessage({
-        type: "SET_CORS", enabled: true, origin: corsOrigin.value.trim()
-      }, (resp) => {
-        void chrome.runtime.lastError;
-        if (resp && resp.ok === false) {
-          $("corsError").hidden = false;
-          $("corsError").textContent = "规则设置失败：" + (resp.error || "未知错误");
-        } else {
-          $("corsError").hidden = true;
-        }
-      });
-    }
-  });
+  }
+
+  corsToggle.addEventListener("change", applyCors);
+  corsOrigin.addEventListener("change", () => { if (corsToggle.checked) applyCors(); });
+  corsInitiators.addEventListener("change", () => { if (corsToggle.checked) applyCors(); });
+  corsExtraHeaders.addEventListener("change", () => { if (corsToggle.checked) applyCors(); });
+  corsExposeHeaders.addEventListener("change", () => { if (corsToggle.checked) applyCors(); });
+
   $("copyOrigin").addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(corsOrigin.value.trim());
@@ -236,7 +273,39 @@ function applyView(view) {
 function updateCorsStatus(on) {
   const dot = $("corsStatus").querySelector(".dot");
   dot.className = "dot " + (on ? "on" : "off");
-  $("corsStatusText").textContent = on ? "已启用（仅 localhost/127.0.0.1）" : "未启用";
+  $("corsStatusText").textContent = on ? "已启用" : "未启用";
+}
+
+async function refreshCorsStatus() {
+  const info = $("corsRuleInfo");
+  const errEl = $("corsError");
+  try {
+    const resp = await p(chrome.runtime, "sendMessage", { type: "GET_CORS_STATUS" });
+    if (!resp || resp.ok === false) {
+      info.hidden = true;
+      return;
+    }
+    if (resp.active) {
+      info.hidden = false;
+      const lines = (resp.details || []).map(d => {
+        const cred = d.credentials ? "允许凭证" : "不允许凭证";
+        return `- ${d.origin || "(未设置)"}（${cred}，发起方 ${(d.initiators || []).join(", ")}）`;
+      });
+      info.textContent = `已写入 ${resp.count} 条规则：\n${lines.join("\n")}`;
+      if (resp.error) {
+        errEl.hidden = false;
+        errEl.textContent = "规则异常：" + resp.error;
+      }
+    } else {
+      info.hidden = true;
+      if (resp.error) {
+        errEl.hidden = false;
+        errEl.textContent = "规则未生效：" + resp.error;
+      }
+    }
+  } catch {
+    info.hidden = true;
+  }
 }
 
 async function refreshScriptStatus() {
@@ -324,15 +393,25 @@ function renderListFromData(type, containerId, items) {
 
     card.addEventListener("click", e => {
       if (e.target.closest(".item-actions")) return;
+      e.stopPropagation();
       if (e.target.closest('[data-act="error"]')) {
         showScriptError(item, status);
         return;
       }
       openEditor(type, item.id);
     });
-    card.querySelector('[data-act="edit"]').addEventListener("click", () => openEditor(type, item.id));
-    card.querySelector('[data-act="delete"]').addEventListener("click", () => quickDelete(type, item.id));
-    card.querySelector('[data-act="toggle"]').addEventListener("change", e => toggleItem(type, item.id, e.target.checked));
+    card.querySelector('[data-act="edit"]').addEventListener("click", e => {
+      e.stopPropagation();
+      openEditor(type, item.id);
+    });
+    card.querySelector('[data-act="delete"]').addEventListener("click", e => {
+      e.stopPropagation();
+      quickDelete(type, item.id);
+    });
+    card.querySelector('[data-act="toggle"]').addEventListener("change", e => {
+      e.stopPropagation();
+      toggleItem(type, item.id, e.target.checked);
+    });
     const errTag = card.querySelector('[data-act="error"]');
     if (errTag) {
       errTag.addEventListener("click", e => {
@@ -413,13 +492,17 @@ async function toggleItem(type, id, enabled) {
     return;
   }
 
+  // 脚本切换会刷新页面。先记住当前 Tab，刷新后恢复，避免面板回落到样式页。
+  const keepTab = activeTabName;
   const hasFocus = await queryFocusSafely(currentTabId);
   if (hasFocus) {
     showConfirm("页面将刷新", "当前页面有输入框处于聚焦状态，刷新可能丢失未保存内容。继续？", () => {
       chrome.tabs.reload(currentTabId, () => void chrome.runtime.lastError);
+      setActiveTab(keepTab);
     });
   } else {
     chrome.tabs.reload(currentTabId, () => void chrome.runtime.lastError);
+    setActiveTab(keepTab);
   }
 }
 
@@ -530,6 +613,7 @@ async function saveItem() {
   closeDialog();
   await refreshAllLists();
   refreshPage();
+  setActiveTab(editingType === "styles" ? "style" : "script");
 }
 
 async function deleteItem() {
@@ -698,4 +782,5 @@ async function executeImport(mode) {
   closeImportDialog();
   await refreshAllLists();
   refreshPage();
+  setActiveTab(activeTabName);
 }

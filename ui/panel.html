@@ -87,7 +87,7 @@
         <div class="cors-header">
           <div>
             <h2>本地调试跨域</h2>
-            <p class="hint">仅对 localhost / 127.0.0.1 发起的 XHR/Fetch 生效，回写具体 Origin 并允许凭证。</p>
+            <p class="hint">回写 CORS 响应头并处理预检，支持多目标 Origin 与 <code>*</code>。</p>
           </div>
           <label class="switch">
             <input type="checkbox" id="corsToggle">
@@ -95,16 +95,29 @@
           </label>
         </div>
         <label class="field">
-          <span>目标 Origin</span>
+          <span>目标 Origin <small>（逗号分隔多个；填 <code>*</code> 时自动禁用凭证）</small></span>
           <div class="input-row">
-            <input type="text" id="corsOrigin" value="http://localhost:3000" placeholder="http://localhost:3000">
+            <input type="text" id="corsOrigin" value="http://localhost:3000" placeholder="http://localhost:3000,http://localhost:8080 或 *">
             <button id="copyOrigin" class="ghost" title="复制">复制</button>
           </div>
+        </label>
+        <label class="field">
+          <span>允许的发起方 <small>（逗号分隔，默认 localhost,127.0.0.1）</small></span>
+          <input type="text" id="corsInitiators" value="localhost,127.0.0.1" placeholder="localhost,127.0.0.1,192.168.1.10">
+        </label>
+        <label class="field">
+          <span>额外允许的请求头 <small>（逗号分隔，可选）</small></span>
+          <input type="text" id="corsExtraHeaders" placeholder="X-Tenant-Id, X-Trace-Id">
+        </label>
+        <label class="field">
+          <span>暴露的响应头 <small>（逗号分隔，可选）</small></span>
+          <input type="text" id="corsExposeHeaders" placeholder="X-Total-Count, X-Request-Id">
         </label>
         <div class="status-row" id="corsStatus">
           <span class="dot off"></span>
           <span id="corsStatusText">未启用</span>
         </div>
+        <p class="hint" id="corsRuleInfo" hidden></p>
         <p class="warning" id="corsError" hidden></p>
         <p class="warning">⚠️ 仅用于开发调试，长期开启会破坏同源安全策略。</p>
       </div>

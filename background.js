@@ -12,36 +12,114 @@ function p(obj, method, ...args) {
   });
 }
 
-const CORS_RULE_ID = 1;
-const scriptStatusByTab = new Map(); // tabId -> { [scriptId]: { ok, error } }
+const CORS_RULE_ID_BASE = 1;
+const CORS_RULE_ID_MAX = 20;
+const DEFAULT_INITIATORS = ["localhost", "127.0.0.1"];
+const DEFAULT_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
+const DEFAULT_ALLOW_HEADERS = [
+  "Content-Type",
+  "Authorization",
+  "X-Requested-With",
+  "Accept",
+  "Origin",
+  "X-CSRF-Token"
+];
+const scriptStatusByTab = new Map();
+let corsLastError = null;
 
-async function setCorsRule(enabled, origin = null) {
+function parseList(value, fallback) {
+  if (!value || typeof value !== "string") return fallback.slice();
+  const list = value.split(",").map(s => s.trim()).filter(Boolean);
+  return list.length ? list : fallback.slice();
+}
+
+function corsRuleIds() {
+  return Array.from(
+    { length: CORS_RULE_ID_MAX - CORS_RULE_ID_BASE + 1 },
+    (_, i) => CORS_RULE_ID_BASE + i
+  );
+}
+
+async function setCorsRule(enabled, config = {}) {
+  const removeRuleIds = corsRuleIds();
+
   if (!enabled) {
-    await p(chrome.declarativeNetRequest, "updateDynamicRules", {
-      removeRuleIds: [CORS_RULE_ID]
-    });
+    await p(chrome.declarativeNetRequest, "updateDynamicRules", { removeRuleIds });
+    corsLastError = null;
     return;
   }
-  const targetOrigin = origin || "http://localhost:3000";
+
+  const rawOrigins = parseList(config.origin, ["http://localhost:3000"]);
+  const isWildcard = rawOrigins.includes("*");
+  const origins = isWildcard ? ["*"] : rawOrigins;
+  if (origins.length > CORS_RULE_ID_MAX) {
+    throw new Error(`最多支持 ${CORS_RULE_ID_MAX} 个目标 Origin`);
+  }
+
+  const initiators = parseList(config.initiators, DEFAULT_INITIATORS);
+  const extraHeaders = parseList(config.extraHeaders, []);
+  const exposeHeaders = parseList(config.exposeHeaders, []);
+  const allowHeaders = Array.from(new Set([...DEFAULT_ALLOW_HEADERS, ...extraHeaders])).join(", ");
+
+  const buildHeaders = (origin) => {
+    const headers = [
+      { header: "Access-Control-Allow-Origin", operation: "set", value: origin },
+      { header: "Access-Control-Allow-Methods", operation: "set", value: DEFAULT_METHODS },
+      { header: "Access-Control-Allow-Headers", operation: "set", value: allowHeaders },
+      { header: "Access-Control-Max-Age", operation: "set", value: "86400" },
+      { header: "Vary", operation: "append", value: "Origin" }
+    ];
+    if (!isWildcard) {
+      headers.push({ header: "Access-Control-Allow-Credentials", operation: "set", value: "true" });
+    }
+    if (exposeHeaders.length) {
+      headers.push({
+        header: "Access-Control-Expose-Headers",
+        operation: "set",
+        value: exposeHeaders.join(", ")
+      });
+    }
+    return headers;
+  };
+
+  const addRules = origins.map((origin, idx) => ({
+    id: CORS_RULE_ID_BASE + idx,
+    priority: 1,
+    action: { type: "modifyHeaders", responseHeaders: buildHeaders(origin) },
+    condition: {
+      initiatorDomains: initiators,
+      resourceTypes: ["xmlhttprequest"]
+    }
+  }));
+
   await p(chrome.declarativeNetRequest, "updateDynamicRules", {
-    removeRuleIds: [CORS_RULE_ID],
-    addRules: [{
-      id: CORS_RULE_ID,
-      priority: 1,
-      action: {
-        type: "modifyHeaders",
-        responseHeaders: [
-          { header: "Access-Control-Allow-Origin", operation: "set", value: targetOrigin },
-          { header: "Access-Control-Allow-Credentials", operation: "set", value: "true" },
-          { header: "Vary", operation: "append", value: "Origin" }
-        ]
-      },
-      condition: {
-        initiatorDomains: ["localhost", "127.0.0.1"],
-        resourceTypes: ["xmlhttprequest"]
-      }
-    }]
+    removeRuleIds,
+    addRules
   });
+  corsLastError = null;
+}
+
+async function getCorsRuleStatus() {
+  try {
+    const rules = await p(chrome.declarativeNetRequest, "getDynamicRules");
+    const corsRules = (rules || []).filter(
+      r => r.id >= CORS_RULE_ID_BASE && r.id <= CORS_RULE_ID_MAX
+    );
+    if (!corsRules.length) return { active: false, count: 0, error: corsLastError };
+    const details = corsRules.map(r => {
+      const headers = r.action?.responseHeaders || [];
+      const origin = headers.find(h => h.header === "Access-Control-Allow-Origin")?.value || "";
+      const allowCred = headers.find(h => h.header === "Access-Control-Allow-Credentials")?.value || "";
+      return {
+        origin,
+        credentials: allowCred === "true",
+        initiators: r.condition?.initiatorDomains || []
+      };
+    });
+    return { active: true, count: corsRules.length, details, error: corsLastError };
+  } catch (e) {
+    return { active: false, count: 0, error: String(e) };
+  }
 }
 
 async function injectScriptInMain(tabId, code, id, name) {
@@ -109,9 +187,25 @@ async function initPanelBehavior() {
 initPanelBehavior();
 
 chrome.runtime.onInstalled.addListener(async () => {
-  const data = await p(chrome.storage.local, "get", ["corsEnabled", "corsTarget"]);
-  if (data.corsEnabled) {
-    await setCorsRule(true, data.corsTarget || "http://localhost:3000");
+  try {
+    const data = await p(chrome.storage.local, "get", [
+      "corsEnabled", "corsTarget", "corsInitiators", "corsExtraHeaders", "corsExposeHeaders"
+    ]);
+    if (data.corsEnabled) {
+      try {
+        await setCorsRule(true, {
+          origin: data.corsTarget || "http://localhost:3000",
+          initiators: data.corsInitiators || "",
+          extraHeaders: data.corsExtraHeaders || "",
+          exposeHeaders: data.corsExposeHeaders || ""
+        });
+      } catch (e) {
+        corsLastError = String(e);
+        await p(chrome.storage.local, "set", { corsEnabled: false });
+      }
+    }
+  } catch (e) {
+    console.warn("[PageForge] 恢复跨域规则失败:", e);
   }
 });
 
@@ -119,7 +213,6 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   scriptStatusByTab.delete(tabId);
 });
 
-// 页面导航后清空该 tab 的脚本状态，避免陈旧数据
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status === "loading") {
     scriptStatusByTab.delete(tabId);
@@ -132,12 +225,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       switch (msg.type) {
         case "SET_CORS":
           try {
-            await setCorsRule(msg.enabled, msg.origin);
+            await setCorsRule(msg.enabled, {
+              origin: msg.origin,
+              initiators: msg.initiators,
+              extraHeaders: msg.extraHeaders,
+              exposeHeaders: msg.exposeHeaders
+            });
             sendResponse({ ok: true });
           } catch (e) {
+            corsLastError = String(e);
             sendResponse({ ok: false, error: String(e) });
           }
           break;
+
+        case "GET_CORS_STATUS": {
+          const status = await getCorsRuleStatus();
+          sendResponse({ ok: true, ...status });
+          break;
+        }
 
         case "INJECT_SCRIPT": {
           const tabId = await getTabIdFromSender(sender);

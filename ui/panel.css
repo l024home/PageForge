@@ -319,9 +319,8 @@ button.danger:hover {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-/* 操作按钮：常驻可见、有玻璃底、图标提亮 */
 .item-actions {
-  display: flex; gap: 6px;
+  display: flex; gap: 8px;
   align-items: center;
   opacity: 1;
 }
@@ -353,7 +352,19 @@ button.danger:hover {
   border-color: var(--danger);
 }
 
-/* 开关：更大、更清晰 */
+/* 卡片内开关与跨域开关统一 */
+.item-actions .switch {
+  width: 44px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+}
+.item-actions .switch .slider {
+  width: 44px;
+  height: 26px;
+  border-radius: 13px;
+}
+
 .switch { position: relative; display: inline-block; flex-shrink: 0; }
 .switch input { display: none; }
 .switch .slider {
@@ -417,6 +428,13 @@ button.danger:hover {
 .field { display: flex; flex-direction: column; gap: 6px; margin-top: 16px; }
 .field span { font-size: 12px; color: var(--text-dim); font-weight: 500; }
 .field small { font-weight: normal; }
+.field code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+}
 .field input, .field textarea {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
@@ -445,6 +463,18 @@ button.danger:hover {
 .hint { font-size: 12px; color: var(--text-dim); line-height: 1.6; }
 .warning { font-size: 12px; color: var(--warning); margin-top: 14px; line-height: 1.6; }
 .field-hint { font-size: 11px; color: var(--text-dim); line-height: 1.5; margin-top: 4px; }
+
+#corsRuleInfo {
+  margin-top: 10px;
+  padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: pre-wrap;
+}
 
 dialog {
   background: var(--surface);
