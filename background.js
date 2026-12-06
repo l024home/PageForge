@@ -15,10 +15,8 @@ const DEFAULT_ALLOW_HEADERS = [
   "X-CSRF-Token"
 ];
 
-// 脚本执行状态：内存 + storage.session 双写（面板刷新后可恢复）
 const scriptStatusByTab = new Map();
 let corsLastError = null;
-
 const SESSION_STATUS_KEY = "scriptStatusByTab";
 
 async function persistScriptStatus() {
@@ -26,9 +24,7 @@ async function persistScriptStatus() {
     const obj = {};
     for (const [tabId, status] of scriptStatusByTab) obj[tabId] = status;
     await p(chrome.storage.session, "set", { [SESSION_STATUS_KEY]: obj });
-  } catch {
-    /* storage.session 可能不可用，忽略 */
-  }
+  } catch {}
 }
 
 async function restoreScriptStatus() {
@@ -38,9 +34,7 @@ async function restoreScriptStatus() {
     for (const [tabId, status] of Object.entries(obj)) {
       scriptStatusByTab.set(Number(tabId), status);
     }
-  } catch {
-    /* ignore */
-  }
+  } catch {}
 }
 
 function parseList(value, fallback) {
@@ -56,6 +50,7 @@ function corsRuleIds() {
   );
 }
 
+// ---------- 核心：重写 setCorsRule ----------
 async function setCorsRule(enabled, config = {}) {
   const removeRuleIds = corsRuleIds();
 
@@ -72,20 +67,24 @@ async function setCorsRule(enabled, config = {}) {
     throw new Error(`最多支持 ${CORS_RULE_ID_MAX} 个目标 Origin`);
   }
 
-  const initiators = parseList(config.initiators, DEFAULT_INITIATORS);
   const extraHeaders = parseList(config.extraHeaders, []);
   const exposeHeaders = parseList(config.exposeHeaders, []);
   const allowHeaders = Array.from(new Set([...DEFAULT_ALLOW_HEADERS, ...extraHeaders])).join(", ");
+  // 目标 API 域名（可选）：留空 = 所有请求都改；填写则只对匹配的 URL 生效
+  const targetDomains = parseList(config.targetDomains, []);
 
-  const buildHeaders = (origin) => {
+  // 每个允许的 Origin 建一条规则，规则内 Allow-Origin 设为该 Origin。
+  // 注意：不使用 initiatorDomains —— 因为它限制的是"发起方"，匹配失败率高。
+  // 改为通过 urlFilter 限制目标 API 域名（可选），或全局生效。
+  const addRules = origins.map((origin, idx) => {
     const headers = [
       { header: "Access-Control-Allow-Origin", operation: "set", value: origin },
       { header: "Access-Control-Allow-Methods", operation: "set", value: DEFAULT_METHODS },
       { header: "Access-Control-Allow-Headers", operation: "set", value: allowHeaders },
       { header: "Access-Control-Max-Age", operation: "set", value: "86400" },
-      // Vary 用 set 避免与服务器已有 Vary 重复；DNR 每次重建规则，set 语义更明确
       { header: "Vary", operation: "set", value: "Origin" }
     ];
+    // 通配符 * 时不能带 credentials（浏览器规范）
     if (!isWildcard) {
       headers.push({ header: "Access-Control-Allow-Credentials", operation: "set", value: "true" });
     }
@@ -95,19 +94,28 @@ async function setCorsRule(enabled, config = {}) {
         operation: "set",
         value: exposeHeaders.join(", ")
       });
+    } else {
+      // 未配置时也放行常见自定义头，避免前端读不到
+      headers.push({ header: "Access-Control-Expose-Headers", operation: "set", value: "*" });
     }
-    return headers;
-  };
 
-  const addRules = origins.map((origin, idx) => ({
-    id: CORS_RULE_ID_BASE + idx,
-    priority: 1,
-    action: { type: "modifyHeaders", responseHeaders: buildHeaders(origin) },
-    condition: {
-      initiatorDomains: initiators,
-      resourceTypes: ["xmlhttprequest"]
+    // 条件：覆盖预检和实际请求
+    const condition = {
+      // xmlhttprequest 覆盖 fetch/XHR 实际请求；
+      // other 覆盖部分浏览器下被归类的预检 OPTIONS
+      resourceTypes: ["xmlhttprequest", "other"]
+    };
+    if (targetDomains.length) {
+      condition.requestDomains = targetDomains;
     }
-  }));
+
+    return {
+      id: CORS_RULE_ID_BASE + idx,
+      priority: 1,
+      action: { type: "modifyHeaders", responseHeaders: headers },
+      condition
+    };
+  });
 
   await p(chrome.declarativeNetRequest, "updateDynamicRules", {
     removeRuleIds,
@@ -130,7 +138,8 @@ async function getCorsRuleStatus() {
       return {
         origin,
         credentials: allowCred === "true",
-        initiators: r.condition?.initiatorDomains || []
+        targetDomains: r.condition?.requestDomains || [],
+        resourceTypes: r.condition?.resourceTypes || []
       };
     });
     return { active: true, count: corsRules.length, details, error: corsLastError };
@@ -144,9 +153,7 @@ async function injectScriptInMain(tabId, code, id, name) {
     await p(chrome.scripting, "executeScript", {
       target: { tabId },
       world: "MAIN",
-      func: (scriptCode) => {
-        new Function(scriptCode)();
-      },
+      func: (scriptCode) => { new Function(scriptCode)(); },
       args: [code]
     });
     scriptStatusByTab.set(tabId, {
@@ -186,8 +193,7 @@ function registerTabFallback() {
 async function initPanelBehavior() {
   if (panelBehaviorReady) return;
   panelBehaviorReady = true;
-  const hasSidePanel =
-    chrome.sidePanel && typeof chrome.sidePanel.setPanelBehavior === "function";
+  const hasSidePanel = chrome.sidePanel && typeof chrome.sidePanel.setPanelBehavior === "function";
   if (hasSidePanel) {
     try {
       await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
@@ -211,25 +217,25 @@ async function reconcileCorsState() {
       STORAGE_KEYS.corsTarget,
       STORAGE_KEYS.corsInitiators,
       STORAGE_KEYS.corsExtraHeaders,
-      STORAGE_KEYS.corsExposeHeaders
+      STORAGE_KEYS.corsExposeHeaders,
+      STORAGE_KEYS.corsTargetDomains
     ]);
     const enabled = !!data[STORAGE_KEYS.corsEnabled];
     if (!enabled) return;
 
     const status = await getCorsRuleStatus();
     if (!status.active) {
-      // storage 说启用但实际无规则 → 修正 storage
       await p(chrome.storage.local, "set", { [STORAGE_KEYS.corsEnabled]: false });
       console.warn("[PageForge] CORS 状态不一致，已重置为未启用");
       return;
     }
-    // 有规则则尝试按 storage 配置重建，确保规则内容与配置一致
     try {
       await setCorsRule(true, {
         origin: data[STORAGE_KEYS.corsTarget] || DEFAULTS.corsTarget,
         initiators: data[STORAGE_KEYS.corsInitiators] || "",
         extraHeaders: data[STORAGE_KEYS.corsExtraHeaders] || "",
-        exposeHeaders: data[STORAGE_KEYS.corsExposeHeaders] || ""
+        exposeHeaders: data[STORAGE_KEYS.corsExposeHeaders] || "",
+        targetDomains: data[STORAGE_KEYS.corsTargetDomains] || ""
       });
     } catch (e) {
       corsLastError = String(e);
@@ -250,7 +256,6 @@ chrome.runtime.onStartup.addListener(async () => {
   await reconcileCorsState();
 });
 
-// 顶层也执行一次，覆盖 service worker 被唤醒但非以上事件的场景
 restoreScriptStatus();
 reconcileCorsState();
 
@@ -276,7 +281,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               origin: msg.origin,
               initiators: msg.initiators,
               extraHeaders: msg.extraHeaders,
-              exposeHeaders: msg.exposeHeaders
+              exposeHeaders: msg.exposeHeaders,
+              targetDomains: msg.targetDomains
             });
             sendResponse({ ok: true });
           } catch (e) {
@@ -286,13 +292,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           break;
 
         case "SET_CORS_FROM_IMPORT": {
-          // 导入时批量应用 CORS 配置；失败不阻塞其它导入
           try {
             await setCorsRule(!!msg.enabled, {
               origin: msg.origin,
               initiators: msg.initiators,
               extraHeaders: msg.extraHeaders,
-              exposeHeaders: msg.exposeHeaders
+              exposeHeaders: msg.exposeHeaders,
+              targetDomains: msg.targetDomains
             });
             sendResponse({ ok: true });
           } catch (e) {

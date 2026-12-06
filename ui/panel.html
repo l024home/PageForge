@@ -95,7 +95,7 @@
         <div class="cors-header">
           <div>
             <h2>本地调试跨域</h2>
-            <p class="hint">回写 CORS 响应头并处理预检，支持多目标 Origin 与 <code>*</code>。</p>
+            <p class="hint">重写 CORS 响应头并放行预检，支持多目标 Origin 与 <code>*</code>。</p>
           </div>
           <label class="switch">
             <input type="checkbox" id="corsToggle">
@@ -103,22 +103,24 @@
           </label>
         </div>
         <label class="field">
-          <span>目标 Origin <small>（逗号分隔多个；填 <code>*</code> 时自动禁用凭证）</small></span>
+          <span>允许的 Origin <small>（即前端页面地址，逗号分隔多个；填 <code>*</code> 时自动禁用凭证）</small></span>
           <div class="input-row">
             <input type="text" id="corsOrigin" value="http://localhost:3000" placeholder="http://localhost:3000,http://localhost:8080 或 *">
             <button id="copyOrigin" class="ghost" title="复制">复制</button>
           </div>
+          <small class="field-hint">提示：填写你浏览器地址栏中的页面源（含协议与端口），例如 <code>http://localhost:3000</code>。</small>
         </label>
         <label class="field">
-          <span>允许的发起方 <small>（逗号分隔，默认 localhost,127.0.0.1）</small></span>
-          <input type="text" id="corsInitiators" value="localhost,127.0.0.1" placeholder="localhost,127.0.0.1,192.168.1.10">
+          <span>目标 API 域名 <small>（可选，逗号分隔；留空 = 所有跨域请求都修改响应头）</small></span>
+          <input type="text" id="corsTargetDomains" placeholder="api.example.com, api.staging.example.com">
+          <small class="field-hint">若只想对特定后端生效，填后端域名（不含协议与路径）。留空则对所有 xmlhttprequest 生效，范围更大但可能影响其它站点。</small>
         </label>
         <label class="field">
           <span>额外允许的请求头 <small>（逗号分隔，可选）</small></span>
           <input type="text" id="corsExtraHeaders" placeholder="X-Tenant-Id, X-Trace-Id">
         </label>
         <label class="field">
-          <span>暴露的响应头 <small>（逗号分隔，可选）</small></span>
+          <span>暴露的响应头 <small>（逗号分隔，留空 = 全部暴露）</small></span>
           <input type="text" id="corsExposeHeaders" placeholder="X-Total-Count, X-Request-Id">
         </label>
         <div class="status-row" id="corsStatus">

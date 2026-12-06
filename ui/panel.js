@@ -20,9 +20,7 @@ let dragSrcId = null;
 let dragType = null;
 let activeTabName = "style";
 
-// 草稿键（sessionStorage）
 const DRAFT_KEY = "pf_editor_draft";
-// 草稿保存防抖计时器
 let draftSaveTimer = null;
 
 const $ = (id) => document.getElementById(id);
@@ -33,7 +31,6 @@ const ICON_MOON = '<path fill="currentColor" d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.9
 const ICON_SUN = '<path fill="currentColor" d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0-5h0a1 1 0 0 1 1 1v2a1 1 0 0 1-2 0V3a1 1 0 0 1 1-1zm0 18a1 1 0 0 1 1 1v2a1 1 0 0 1-2 0v-2a1 1 0 0 1 1-1zM3 11h2a1 1 0 0 1 0 2H3a1 1 0 0 1 0-2zm16 0h2a1 1 0 0 1 0 2h-2a1 1 0 0 1 0-2zM5.64 5.64a1 1 0 0 1 1.42 0l1.42 1.42a1 1 0 0 1-1.42 1.42L5.64 7.06a1 1 0 0 1 0-1.42zm11.32 11.32a1 1 0 0 1 1.42 0l1.42 1.42a1 1 0 0 1-1.42 1.42l-1.42-1.42a1 1 0 0 1 0-1.42zM5.64 18.36l1.42-1.42a1 1 0 0 1 1.42 1.42l-1.42 1.42a1 1 0 0 1-1.42-1.42zm11.32-11.32 1.42-1.42a1 1 0 0 1 1.42 1.42l-1.42 1.42a1 1 0 0 1-1.42-1.42z"/>';
 const ICON_AUTO = '<path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18V4a8 8 0 0 1 0 16z"/>';
 
-// ---------- 标签页 ----------
 function setActiveTab(name, persist = true) {
   activeTabName = name;
   document.querySelectorAll(".tab").forEach((b) => {
@@ -43,9 +40,7 @@ function setActiveTab(name, persist = true) {
     pnl.classList.toggle("active", pnl.id === `tab-${name}`);
   });
   if (persist) {
-    try {
-      sessionStorage.setItem("pf_active_tab", name);
-    } catch {}
+    try { sessionStorage.setItem("pf_active_tab", name); } catch {}
   }
 }
 
@@ -58,23 +53,17 @@ function restoreActiveTab() {
   setActiveTab(name, false);
 }
 
-// ---------- 站点筛选辅助 ----------
-// 与 content.js 的 matchPattern 保持等价语义（此处只用于面板过滤）
 function panelMatchPattern(url, pattern) {
   if (!pattern || pattern.trim() === "") return true;
   const raw = pattern.trim();
   if (raw === "*") return true;
-
   let testUrl = url;
   let regexStr;
-
   if (raw.startsWith("/")) {
     try {
       const u = new URL(url);
       testUrl = u.pathname + u.search;
-    } catch {
-      testUrl = url;
-    }
+    } catch { testUrl = url; }
     regexStr = raw;
   } else if (raw.includes("://")) {
     regexStr = raw;
@@ -83,27 +72,15 @@ function panelMatchPattern(url, pattern) {
     const afterScheme = regexStr.indexOf("://") + 3;
     if (!regexStr.slice(afterScheme).includes("/")) regexStr += "/*";
   }
-
-  const escaped = regexStr
-    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-    .replace(/\\\*/g, ".*");
-  try {
-    return new RegExp(`^${escaped}$`).test(testUrl);
-  } catch {
-    return false;
-  }
+  const escaped = regexStr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\*/g, ".*");
+  try { return new RegExp(`^${escaped}$`).test(testUrl); } catch { return false; }
 }
 
-// ---------- 初始化 ----------
 (async () => {
   const [tab] = await p(chrome.tabs, "query", { active: true, currentWindow: true });
   currentTabId = tab?.id;
   currentUrl = tab?.url || "";
-  try {
-    currentHostname = currentUrl ? new URL(currentUrl).hostname : "";
-  } catch {
-    currentHostname = "";
-  }
+  try { currentHostname = currentUrl ? new URL(currentUrl).hostname : ""; } catch { currentHostname = ""; }
   $("siteLabel").textContent = "当前站点：" + (currentHostname || "—");
 
   const prefs = await p(chrome.storage.local, "get", ["theme", "view"]);
@@ -161,7 +138,6 @@ function panelMatchPattern(url, pattern) {
     refreshCorsStatus();
   });
 
-  // 搜索 + 站点筛选
   $("styleSearch").addEventListener("input", (e) => {
     filters.styles = e.target.value.toLowerCase();
     renderList("styles", "styleList");
@@ -180,7 +156,6 @@ function panelMatchPattern(url, pattern) {
     try { sessionStorage.setItem("pf_script_site_only", e.target.checked ? "1" : "0"); } catch {}
     renderList("scripts", "scriptList");
   });
-  // 恢复站点筛选偏好
   try {
     filters.stylesSiteOnly = sessionStorage.getItem("pf_style_site_only") === "1";
     filters.scriptsSiteOnly = sessionStorage.getItem("pf_script_site_only") === "1";
@@ -191,19 +166,19 @@ function panelMatchPattern(url, pattern) {
   // ---------- CORS ----------
   const corsToggle = $("corsToggle");
   const corsOrigin = $("corsOrigin");
-  const corsInitiators = $("corsInitiators");
+  const corsTargetDomains = $("corsTargetDomains");
   const corsExtraHeaders = $("corsExtraHeaders");
   const corsExposeHeaders = $("corsExposeHeaders");
   const data = await p(chrome.storage.local, "get", [
     STORAGE_KEYS.corsEnabled,
     STORAGE_KEYS.corsTarget,
-    STORAGE_KEYS.corsInitiators,
+    STORAGE_KEYS.corsTargetDomains,
     STORAGE_KEYS.corsExtraHeaders,
     STORAGE_KEYS.corsExposeHeaders
   ]);
   corsToggle.checked = !!data[STORAGE_KEYS.corsEnabled];
   corsOrigin.value = data[STORAGE_KEYS.corsTarget] || DEFAULTS.corsTarget;
-  corsInitiators.value = data[STORAGE_KEYS.corsInitiators] || DEFAULTS.corsInitiators;
+  corsTargetDomains.value = data[STORAGE_KEYS.corsTargetDomains] || "";
   corsExtraHeaders.value = data[STORAGE_KEYS.corsExtraHeaders] || "";
   corsExposeHeaders.value = data[STORAGE_KEYS.corsExposeHeaders] || "";
   updateCorsStatus(corsToggle.checked);
@@ -212,14 +187,14 @@ function panelMatchPattern(url, pattern) {
   async function applyCors() {
     const enabled = corsToggle.checked;
     const origin = corsOrigin.value.trim() || DEFAULTS.corsTarget;
-    const initiators = corsInitiators.value.trim();
+    const targetDomains = corsTargetDomains.value.trim();
     const extraHeaders = corsExtraHeaders.value.trim();
     const exposeHeaders = corsExposeHeaders.value.trim();
 
     await p(chrome.storage.local, "set", {
       [STORAGE_KEYS.corsEnabled]: enabled,
       [STORAGE_KEYS.corsTarget]: origin,
-      [STORAGE_KEYS.corsInitiators]: initiators,
+      [STORAGE_KEYS.corsTargetDomains]: targetDomains,
       [STORAGE_KEYS.corsExtraHeaders]: extraHeaders,
       [STORAGE_KEYS.corsExposeHeaders]: exposeHeaders
     });
@@ -227,7 +202,7 @@ function panelMatchPattern(url, pattern) {
     $("corsError").hidden = true;
 
     chrome.runtime.sendMessage(
-      { type: "SET_CORS", enabled, origin, initiators, extraHeaders, exposeHeaders },
+      { type: "SET_CORS", enabled, origin, targetDomains, extraHeaders, exposeHeaders },
       async (resp) => {
         void chrome.runtime.lastError;
         if (resp && resp.ok === false) {
@@ -244,7 +219,7 @@ function panelMatchPattern(url, pattern) {
 
   corsToggle.addEventListener("change", applyCors);
   corsOrigin.addEventListener("change", () => { if (corsToggle.checked) applyCors(); });
-  corsInitiators.addEventListener("change", () => { if (corsToggle.checked) applyCors(); });
+  corsTargetDomains.addEventListener("change", () => { if (corsToggle.checked) applyCors(); });
   corsExtraHeaders.addEventListener("change", () => { if (corsToggle.checked) applyCors(); });
   corsExposeHeaders.addEventListener("change", () => { if (corsToggle.checked) applyCors(); });
 
@@ -308,7 +283,6 @@ function panelMatchPattern(url, pattern) {
   await refreshScriptStatus();
 })();
 
-// ---------- 主题 / 视图 ----------
 function applyTheme(theme) {
   const resolved =
     theme === "auto"
@@ -336,7 +310,6 @@ function applyView(view) {
   $("viewLabel").textContent = view === "card" ? "卡片" : "列表";
 }
 
-// ---------- CORS 状态 ----------
 function updateCorsStatus(on) {
   const dot = $("corsStatus").querySelector(".dot");
   dot.className = "dot " + (on ? "on" : "off");
@@ -356,7 +329,10 @@ async function refreshCorsStatus() {
       info.hidden = false;
       const lines = (resp.details || []).map((d) => {
         const cred = d.credentials ? "允许凭证" : "不允许凭证";
-        return `- ${d.origin || "(未设置)"}（${cred}，发起方 ${(d.initiators || []).join(", ")}）`;
+        const domains = (d.targetDomains || []).length
+          ? `目标域名 ${d.targetDomains.join(", ")}`
+          : "全部请求";
+        return `- ${d.origin || "(未设置)"}（${cred}，${domains}）`;
       });
       info.textContent = `已写入 ${resp.count} 条规则：\n${lines.join("\n")}`;
       if (resp.error) {
@@ -375,7 +351,6 @@ async function refreshCorsStatus() {
   }
 }
 
-// ---------- 脚本状态 ----------
 async function refreshScriptStatus() {
   if (!currentTabId) { scriptStatus = {}; return; }
   const resp = await p(chrome.runtime, "sendMessage", {
@@ -386,7 +361,6 @@ async function refreshScriptStatus() {
   renderList("scripts", "scriptList");
 }
 
-// ---------- 列表 ----------
 async function updateActiveCount() {
   const [styles, scripts] = await Promise.all([store.get("styles"), store.get("scripts")]);
   const activeCount = [...styles, ...scripts].filter((i) => i.enabled !== false).length;
@@ -636,7 +610,6 @@ function closeConfirmDialog() {
   confirmCallback = null;
 }
 
-// ---------- 编辑器草稿 ----------
 function scheduleDraftSave() {
   if (draftSaveTimer) clearTimeout(draftSaveTimer);
   draftSaveTimer = setTimeout(saveDraft, 300);
@@ -673,7 +646,6 @@ function readDraft() {
   }
 }
 
-// ---------- 编辑器 ----------
 function openEditor(type, id = null) {
   editingType = type;
   editingId = id;
@@ -684,8 +656,7 @@ function openEditor(type, id = null) {
   $("draftHint").hidden = true;
 
   const draft = readDraft();
-  const draftMatches =
-    draft && draft.type === type && (draft.id || null) === (id || null);
+  const draftMatches = draft && draft.type === type && (draft.id || null) === (id || null);
 
   if (isNew) {
     $("editName").value = draftMatches ? draft.name : "";
@@ -729,11 +700,7 @@ function validateUrlPattern(urlPattern) {
 
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(urlPattern)) {
     const probe = urlPattern.replace(/\*/g, "wildcard");
-    try {
-      new URL(probe);
-    } catch {
-      return "URL 匹配模式格式不正确，无法解析";
-    }
+    try { new URL(probe); } catch { return "URL 匹配模式格式不正确，无法解析"; }
     return null;
   }
   if (urlPattern.includes("://")) {
@@ -795,7 +762,6 @@ async function deleteItem() {
 }
 
 function closeDialog() {
-  // 用户主动取消/关闭时保留草稿（下次打开恢复），仅清空编辑状态
   $("editorDialog").close();
 }
 
@@ -805,7 +771,6 @@ function refreshPage() {
   }
 }
 
-// ---------- 编辑器辅助 ----------
 function updateLineNumbers() {
   const code = $("editCode").value;
   const lines = code.split("\n").length;
@@ -846,7 +811,6 @@ function escapeHtml(str) {
   return String(str).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
 
-// ---------- 导出 ----------
 async function openExportDialog() {
   const [styles, scripts, corsData] = await Promise.all([
     store.get("styles"),
@@ -854,14 +818,14 @@ async function openExportDialog() {
     p(chrome.storage.local, "get", [
       STORAGE_KEYS.corsEnabled,
       STORAGE_KEYS.corsTarget,
-      STORAGE_KEYS.corsInitiators,
+      STORAGE_KEYS.corsTargetDomains,
       STORAGE_KEYS.corsExtraHeaders,
       STORAGE_KEYS.corsExposeHeaders
     ])
   ]);
   const corsEnabled = !!corsData[STORAGE_KEYS.corsEnabled];
   const corsLine = corsEnabled
-    ? `跨域配置：已启用（目标 ${corsData[STORAGE_KEYS.corsTarget] || DEFAULTS.corsTarget}）`
+    ? `跨域配置：已启用（Origin ${corsData[STORAGE_KEYS.corsTarget] || DEFAULTS.corsTarget}）`
     : "跨域配置：未启用";
   $("exportSummary").textContent =
     `将导出 ${styles.length} 条样式、${scripts.length} 条脚本，以及跨域配置。\n${corsLine}`;
@@ -874,7 +838,7 @@ async function exportRules() {
     "styles", "scripts",
     STORAGE_KEYS.corsEnabled,
     STORAGE_KEYS.corsTarget,
-    STORAGE_KEYS.corsInitiators,
+    STORAGE_KEYS.corsTargetDomains,
     STORAGE_KEYS.corsExtraHeaders,
     STORAGE_KEYS.corsExposeHeaders
   ]);
@@ -886,7 +850,7 @@ async function exportRules() {
     cors: {
       corsEnabled: !!data[STORAGE_KEYS.corsEnabled],
       corsTarget: data[STORAGE_KEYS.corsTarget] || "",
-      corsInitiators: data[STORAGE_KEYS.corsInitiators] || "",
+      corsTargetDomains: data[STORAGE_KEYS.corsTargetDomains] || "",
       corsExtraHeaders: data[STORAGE_KEYS.corsExtraHeaders] || "",
       corsExposeHeaders: data[STORAGE_KEYS.corsExposeHeaders] || ""
     }
@@ -902,7 +866,6 @@ async function exportRules() {
   URL.revokeObjectURL(url);
 }
 
-// ---------- 导入 ----------
 async function onImportFileChosen(e) {
   const file = e.target.files?.[0];
   if (!file) return;
@@ -952,7 +915,7 @@ async function onImportFileChosen(e) {
 
   const dropHint = droppedTotal ? `\n⚠️ ${droppedTotal} 条非法条目已被丢弃。` : "";
   const corsHint = incomingCors
-    ? `\n跨域配置：${incomingCors.corsEnabled ? "已启用" : "未启用"}（目标 ${incomingCors.corsTarget || "—"}）`
+    ? `\n跨域配置：${incomingCors.corsEnabled ? "已启用" : "未启用"}（Origin ${incomingCors.corsTarget || "—"}）`
     : "";
   $("importSummary").textContent =
     `文件：${fileName}（版本 ${version}，导出于 ${exportedAt}）\n` +
@@ -1013,7 +976,7 @@ async function executeImport(mode) {
     if (incomingCors) {
       setPayload[STORAGE_KEYS.corsEnabled] = incomingCors.corsEnabled;
       setPayload[STORAGE_KEYS.corsTarget] = incomingCors.corsTarget;
-      setPayload[STORAGE_KEYS.corsInitiators] = incomingCors.corsInitiators;
+      setPayload[STORAGE_KEYS.corsTargetDomains] = incomingCors.corsTargetDomains;
       setPayload[STORAGE_KEYS.corsExtraHeaders] = incomingCors.corsExtraHeaders;
       setPayload[STORAGE_KEYS.corsExposeHeaders] = incomingCors.corsExposeHeaders;
     }
@@ -1025,7 +988,7 @@ async function executeImport(mode) {
       type: "SET_CORS_FROM_IMPORT",
       enabled: incomingCors.corsEnabled,
       origin: incomingCors.corsTarget,
-      initiators: incomingCors.corsInitiators,
+      targetDomains: incomingCors.corsTargetDomains,
       extraHeaders: incomingCors.corsExtraHeaders,
       exposeHeaders: incomingCors.corsExposeHeaders
     }).catch((e) => ({ ok: false, error: String(e) }));
@@ -1041,13 +1004,13 @@ async function executeImport(mode) {
     const data = await p(chrome.storage.local, "get", [
       STORAGE_KEYS.corsEnabled,
       STORAGE_KEYS.corsTarget,
-      STORAGE_KEYS.corsInitiators,
+      STORAGE_KEYS.corsTargetDomains,
       STORAGE_KEYS.corsExtraHeaders,
       STORAGE_KEYS.corsExposeHeaders
     ]);
     $("corsToggle").checked = !!data[STORAGE_KEYS.corsEnabled];
     $("corsOrigin").value = data[STORAGE_KEYS.corsTarget] || DEFAULTS.corsTarget;
-    $("corsInitiators").value = data[STORAGE_KEYS.corsInitiators] || DEFAULTS.corsInitiators;
+    $("corsTargetDomains").value = data[STORAGE_KEYS.corsTargetDomains] || "";
     $("corsExtraHeaders").value = data[STORAGE_KEYS.corsExtraHeaders] || "";
     $("corsExposeHeaders").value = data[STORAGE_KEYS.corsExposeHeaders] || "";
     updateCorsStatus($("corsToggle").checked);
