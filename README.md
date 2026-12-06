@@ -120,10 +120,16 @@ PageForge/
 
 ### 脚本注入
 
-- 内容脚本通过 `chrome.runtime.sendMessage` 请求后台注入，后台使用 `chrome.scripting.executeScript({ world: "MAIN" })` 在页面主世界执行，规避页面 CSP。
-- 若注入失败，回退到隔离世界执行并上报错误。
-- 脚本执行状态按 `tabId` 维护在 `scriptStatusByTab` Map 中，标签页关闭或导航时清理。
-
+- 内容脚本通过 `chrome.runtime.sendMessage` 请求后台注入，后台使用
+  `chrome.scripting.executeScript({ world: "MAIN" })` 在页面主世界执行。
+- **关于 CSP 的准确说明**：主世界执行仍受页面 CSP 约束。若页面 CSP 缺少
+  `unsafe-eval`，内部使用 `new Function` 的注入会被拦截并上报错误。
+  扩展无法"绕过"页面 CSP，只能规避扩展自身 CSP。
+- 若注入失败，回退到隔离世界执行并上报错误（隔离世界不受页面 CSP 限制，
+  但无法访问页面 JS 变量）。
+- 脚本执行状态按 `tabId` 维护在内存 Map 中，并同步写入 `storage.session`，
+  面板关闭重开后仍可查看错误信息。
+  
 ### 跨域规则
 
 - 使用 `declarativeNetRequest.updateDynamicRules` 动态管理规则，规则 ID 固定区间 `1–20`。

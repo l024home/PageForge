@@ -16,7 +16,7 @@
     <div class="top-actions">
       <span class="badge" id="activeCount">0 条生效</span>
       <span class="view-label" id="viewLabel">卡片</span>
-      <button id="exportBtn" class="icon-btn" title="导出 CSS / JS 规则（不含主题与跨域）">
+      <button id="exportBtn" class="icon-btn" title="导出规则与跨域配置（不含主题）">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/>
           <path d="M14 3v6h6"/>
@@ -24,7 +24,7 @@
           <path d="M9 15l3 3 3-3"/>
         </svg>
       </button>
-      <button id="importBtn" class="icon-btn" title="导入 CSS / JS 规则">
+      <button id="importBtn" class="icon-btn" title="导入规则与跨域配置">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/>
           <path d="M14 3v6h6"/>
@@ -67,6 +67,10 @@
           新建样式
         </button>
         <input type="search" id="styleSearch" class="search" placeholder="搜索名称或匹配模式…">
+        <label class="filter-toggle" title="仅显示匹配当前页面的规则">
+          <input type="checkbox" id="styleSiteOnly">
+          <span>本站</span>
+        </label>
       </div>
       <div id="styleList" class="item-list"></div>
     </section>
@@ -78,6 +82,10 @@
           新建脚本
         </button>
         <input type="search" id="scriptSearch" class="search" placeholder="搜索名称或匹配模式…">
+        <label class="filter-toggle" title="仅显示匹配当前页面的规则">
+          <input type="checkbox" id="scriptSiteOnly">
+          <span>本站</span>
+        </label>
       </div>
       <div id="scriptList" class="item-list"></div>
     </section>
@@ -131,6 +139,7 @@
       <div class="dialog-header">
         <h2 id="editorTitle">编辑</h2>
         <div class="dialog-header-actions">
+          <span class="draft-hint" id="draftHint" hidden>已恢复草稿</span>
           <span class="dirty-indicator" id="dirtyIndicator" hidden>● 未保存</span>
           <button type="button" id="closeEditor" class="icon-btn" title="关闭">✕</button>
         </div>
@@ -191,8 +200,8 @@
         <h2>导出规则</h2>
         <button type="button" id="closeExport" class="icon-btn" title="关闭">✕</button>
       </div>
-      <p class="hint" id="exportSummary">将导出你创建的所有 CSS 样式与 JS 脚本规则（含启用状态、URL 匹配模式）。</p>
-      <p class="hint">不包含主题、展示方式和跨域设置。</p>
+      <p class="hint" id="exportSummary">将导出你创建的所有 CSS 样式、JS 脚本规则与跨域配置。</p>
+      <p class="hint">不包含主题与展示方式。</p>
       <div class="dialog-actions">
         <button type="button" id="exportCancel" class="ghost">取消</button>
         <div class="dialog-actions-right">
@@ -234,6 +243,7 @@
     </form>
   </dialog>
 
+  <script src="../shared.js"></script>
   <script src="panel.js"></script>
 </body>
 </html>
